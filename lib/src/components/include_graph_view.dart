@@ -1,10 +1,8 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:graphview/GraphView.dart';
 
+import 'include_file_card.dart';
 import 'include_graph.dart';
-import 'include_graph_layout.dart';
 
 class IncludeGraphView extends StatefulWidget {
   const IncludeGraphView({super.key, required this.graph});
@@ -18,8 +16,9 @@ class IncludeGraphView extends StatefulWidget {
 class _IncludeGraphViewState extends State<IncludeGraphView> {
   final _horizontal = ScrollController();
   final _vertical = ScrollController();
-  late GraphLayout _layout;
+  late SugiyamaAlgorithm _layout;
   late Graph _graph;
+  late Map<ValueKey, IncludeFile> _filesByKey;
 
   @override
   void initState() {
@@ -36,19 +35,25 @@ class _IncludeGraphViewState extends State<IncludeGraphView> {
   }
 
   void _loadGraph() {
-    _layout = GraphLayout(widget.graph);
+    _layout = SugiyamaAlgorithm(
+      SugiyamaConfiguration()
+        ..orientation = SugiyamaConfiguration.ORIENTATION_BOTTOM_TOP
+        ..nodeSeparation = 48
+        ..levelSeparation = 84,
+    );
     _graph = Graph();
-    final files = widget.graph.files;
-    final nodes = [
-      for (var index = 0; index < files.length; index++) Node.Id(index),
-    ];
-    _graph.addNodes(nodes);
+    final nodes = <IncludeFile, Node>{};
+    for (final file in widget.graph.files) {
+      nodes[file] = Node.Id(nodes.length);
+    }
+    _filesByKey = nodes.map((file, node) => MapEntry(node.key!, file));
+    _graph.addNodes(nodes.values.toList());
 
-    _graph.edges.addAll([
-      for (var index = 0; index < files.length; index++)
-        for (final dependency in files[index].dependencies)
-          if (dependency != index) Edge(nodes[dependency], nodes[index]),
-    ]);
+    for (final (:from, :to) in widget.graph.edges) {
+      if (from != to) {
+        _graph.addEdge(nodes[to]!, nodes[from]!);
+      }
+    }
   }
 
   @override
@@ -63,10 +68,10 @@ class _IncludeGraphViewState extends State<IncludeGraphView> {
     final colors = Theme.of(context).colorScheme;
 
     Widget buildCard(Node node) {
-      final index = node.key!.value as int;
-      return SizedBox.fromSize(
-        size: _layout.cards[index].size,
-        child: _FileCard(file: widget.graph.files[index]),
+      return SizedBox(
+        width: 240,
+        height: 116,
+        child: IncludeFileCard(file: _filesByKey[node.key]!),
       );
     }
 
@@ -84,7 +89,6 @@ class _IncludeGraphViewState extends State<IncludeGraphView> {
       algorithm: _layout,
       builder: buildCard,
     );
-    final scene = SizedBox.fromSize(size: _layout.size, child: graphView);
     return Column(
       children: [
         const Text('Стрілка: #include'),
@@ -108,14 +112,21 @@ class _IncludeGraphViewState extends State<IncludeGraphView> {
                     primary: false,
                     scrollDirection: Axis.horizontal,
                     child: SizedBox(
-                      width: math.max(viewport.maxWidth, _layout.size.width),
                       height: viewport.maxHeight,
                       child: SingleChildScrollView(
                         controller: _vertical,
                         primary: false,
-                        child: Align(
-                          alignment: Alignment.topCenter,
-                          child: scene,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minWidth: viewport.maxWidth,
+                          ),
+                          child: Align(
+                            alignment: Alignment.topCenter,
+                            child: Padding(
+                              padding: const EdgeInsets.all(52),
+                              child: graphView,
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -139,67 +150,4 @@ class _AllFilesDelegate extends GraphChildDelegate {
 
   @override
   Graph getVisibleGraphOnly() => graph;
-}
-
-class _FileCard extends StatelessWidget {
-  const _FileCard({required this.file});
-
-  final IncludeFile file;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final (background, foreground) = switch (file) {
-      IncludeFile(external: true) => (
-        colors.tertiaryContainer,
-        colors.onTertiaryContainer,
-      ),
-      IncludeFile(name: final name) when name.toLowerCase().endsWith('.h') => (
-        colors.primaryContainer,
-        colors.onPrimaryContainer,
-      ),
-      _ => (colors.surfaceContainerLow, colors.onSurface),
-    };
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: background,
-        border: Border.all(color: colors.outline),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Tooltip(
-              message: file.name,
-              child: Text(
-                file.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: foreground,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-            const SizedBox(height: 6),
-            Expanded(
-              child: Text(
-                file.preview,
-                maxLines: 4,
-                softWrap: false,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: foreground,
-                  fontFamily: 'monospace',
-                  fontSize: 12,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }

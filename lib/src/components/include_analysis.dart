@@ -2,25 +2,28 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:charset/charset.dart' show hasUtf16Bom, utf16;
+
 import 'include_graph.dart';
+
+const _lineComment = r'//[^\r\n]*';
+const _blockComment = r'/\*[\s\S]*?(?:\*/|$)';
+const _rawString = r'R"([^ ()\\\t\r\n]{0,16})\([\s\S]*?\)\1"';
+const _quotedString = r'"(?:\\.|[^"\\\r\n])*"';
+const _characterLiteral = r"'(?:\\.|[^'\\\r\n])*'";
+
+final _lineSplice = RegExp(r'\\\r?\n');
+final _lineContent = RegExp(r'[^\r\n]');
+final _tokens = RegExp(
+  '$_lineComment|$_blockComment|$_rawString|$_quotedString|$_characterLiteral',
+);
+final _directive = RegExp(
+  r'^[ \t]*#[ \t]*include[ \t]*(?:"([^"\r\n]+)"|<([^>\r\n]+)>)',
+  multiLine: true,
+);
 
 class IncludeAnalysis {
   List<String> get extensions => const ['cpp', 'h', 'rc'];
-
-  late final _sourceName = RegExp(
-    r'\.(' + extensions.join('|') + r')$',
-    caseSensitive: false,
-  );
-  late final _lineSplice = RegExp(r'\\\r?\n');
-  late final _lineContent = RegExp(r'[^\r\n]');
-  late final _currentDirectoryPrefix = RegExp(r'^(?:\./)+');
-  late final _tokens = RegExp(
-    r"""//[^\r\n]*|/\*[\s\S]*?(?:\*/|$)|R"([^ ()\\\t\r\n]{0,16})\([\s\S]*?\)\1"|"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'""",
-  );
-  late final _directive = RegExp(
-    r'^[ \t]*#[ \t]*include[ \t]*(?:"([^"\r\n]+)"|<([^>\r\n]+)>)',
-    multiLine: true,
-  );
 
   Future<IncludeGraph> read(String directory) {
     return Isolate.run(() => _readDirectory(directory));
@@ -29,49 +32,53 @@ class IncludeAnalysis {
   Future<IncludeGraph> _readDirectory(String directory) async {
     final paths = await Directory(directory)
         .list(followLinks: false)
-        .where((entry) => entry is File && _sourceName.hasMatch(_name(entry)))
+        .where((entry) => entry is File && _isSourceFile(entry))
         .cast<File>()
         .toList();
     paths.sort((a, b) => _name(a).compareTo(_name(b)));
 
-    final localIndices = <String, int>{
-      for (var index = 0; index < paths.length; index++)
-        _name(paths[index]): index,
+    final sources = [for (final path in paths) await _readFile(path)];
+    final localFiles = {
+      for (final source in sources) source.file.name: source.file,
     };
-    final externalIndices = <String, int>{};
+    final externalFiles = <String, IncludeFile>{};
 
-    int resolveInclude(String target) {
-      final name = target
-          .replaceAll(r'\', '/')
-          .replaceFirst(_currentDirectoryPrefix, '');
-      return localIndices[name] ??
-          externalIndices.putIfAbsent(
+    IncludeFile resolveInclude(String target) {
+      var name = target.replaceAll(r'\', '/');
+      while (name.startsWith('./')) {
+        name = name.substring(2);
+      }
+      return localFiles[name] ??
+          externalFiles.putIfAbsent(
             target,
-            () => paths.length + externalIndices.length,
+            () => IncludeFile(
+              name: target,
+              preview: 'Поза вибраною папкою',
+              external: true,
+            ),
           );
     }
 
-    return IncludeGraph([
-      for (final file in paths) await _readFile(file, resolveInclude),
-      for (final name in externalIndices.keys)
-        IncludeFile(
-          name: name,
-          preview: 'Поза вибраною папкою',
-          external: true,
-        ),
-    ]);
+    final edges = {
+      for (final (:file, :targets) in sources)
+        for (final target in targets) (from: file, to: resolveInclude(target)),
+    };
+    return IncludeGraph(
+      files: [
+        for (final source in sources) source.file,
+        ...externalFiles.values,
+      ],
+      edges: edges,
+    );
   }
 
-  Future<IncludeFile> _readFile(
-    File file,
-    int Function(String) resolveInclude,
-  ) async {
+  Future<({IncludeFile file, Set<String> targets})> _readFile(File file) async {
     final source = _decode(await file.readAsBytes());
     final preview = <String>[];
-    final dependencies = <int>{};
+    final targets = <String>{};
 
     for (final (target, quoted) in _findIncludes(source)) {
-      dependencies.add(resolveInclude(target));
+      targets.add(target);
       if (preview.length < 4) {
         preview.add(quoted ? '#include "$target"' : '#include <$target>');
       }
@@ -83,10 +90,9 @@ class IncludeAnalysis {
             .take(4),
       );
     }
-    return IncludeFile(
-      name: _name(file),
-      preview: preview.join('\n'),
-      dependencies: dependencies,
+    return (
+      file: IncludeFile(name: _name(file), preview: preview.join('\n')),
+      targets: targets,
     );
   }
 
@@ -108,21 +114,14 @@ class IncludeAnalysis {
     }
   }
 
+  bool _isSourceFile(File file) {
+    final name = _name(file).toLowerCase();
+    return extensions.any((extension) => name.endsWith('.$extension'));
+  }
+
   String _name(FileSystemEntity entry) => entry.uri.pathSegments.last;
 
-  String _decode(List<int> bytes) {
-    if (bytes.length >= 2) {
-      final littleEndian = bytes[0] == 0xff && bytes[1] == 0xfe;
-      final bigEndian = bytes[0] == 0xfe && bytes[1] == 0xff;
-      if (littleEndian || bigEndian) {
-        return String.fromCharCodes([
-          for (var i = 2; i + 1 < bytes.length; i += 2)
-            littleEndian
-                ? bytes[i] | (bytes[i + 1] << 8)
-                : (bytes[i] << 8) | bytes[i + 1],
-        ]);
-      }
-    }
-    return utf8.decode(bytes, allowMalformed: true);
-  }
+  String _decode(List<int> bytes) => hasUtf16Bom(bytes)
+      ? utf16.decode(bytes)
+      : utf8.decode(bytes, allowMalformed: true);
 }

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'components/include_analysis.dart';
 import 'components/include_graph.dart';
 import 'components/include_graph_view.dart';
+import 'components/project_error_banner.dart';
 
 class ProjectScreen extends StatefulWidget {
   const ProjectScreen({super.key});
@@ -69,7 +70,6 @@ class _ProjectScreenState extends State<ProjectScreen> {
   @override
   Widget build(BuildContext context) {
     final graph = _graph;
-    final colors = Theme.of(context).colorScheme;
     return Scaffold(
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -92,15 +92,9 @@ class _ProjectScreenState extends State<ProjectScreen> {
             ],
           ),
           if (_error case final error?)
-            MaterialBanner(
-              backgroundColor: colors.errorContainer,
-              content: Text(error),
-              actions: [
-                TextButton(
-                  onPressed: () => setState(() => _error = null),
-                  child: const Text('Закрити'),
-                ),
-              ],
+            ProjectErrorBanner(
+              message: error,
+              onDismiss: () => setState(() => _error = null),
             ),
           Expanded(
             child: switch (graph) {

@@ -1,19 +1,24 @@
 class IncludeFile {
-  IncludeFile({
+  const IncludeFile({
     required this.name,
     required this.preview,
-    Iterable<int> dependencies = const [],
     this.external = false,
-  }) : dependencies = List.unmodifiable(dependencies);
+  });
 
   final String name;
   final String preview;
-  final List<int> dependencies;
   final bool external;
 }
 
+typedef IncludeEdge = ({IncludeFile from, IncludeFile to});
+
 class IncludeGraph {
-  IncludeGraph(Iterable<IncludeFile> files) : files = List.unmodifiable(files);
+  IncludeGraph({
+    required Iterable<IncludeFile> files,
+    required Iterable<IncludeEdge> edges,
+  }) : files = List.unmodifiable(files),
+       edges = List.unmodifiable(edges);
 
   final List<IncludeFile> files;
+  final List<IncludeEdge> edges;
 }
