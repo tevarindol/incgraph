@@ -1,0 +1,48 @@
+@startuml
+hide empty members
+hide circle
+skinparam monochrome true
+skinparam classAttributeIconSize 0
+
+class MyApp
+class ProjectScreen
+class _ProjectScreenState
+class ProjectErrorBanner
+class IncludeGraphView
+class _IncludeGraphViewState
+class IncludeFileCard
+
+class IncludeAnalysis {
+    +extensions: List<String>
+    +read(directory: String): Future<IncludeGraph>
+}
+
+class IncludeGraph {
+    +edges: IncludeEdge [0..*]
+}
+
+class IncludeFile {
+    +name: String
+    +preview: String
+    +external: bool
+}
+
+class IncludeEdge <<dataType>> {
+    +from: IncludeFile
+    +to: IncludeFile
+}
+
+MyApp ..> ProjectScreen : створює
+ProjectScreen ..> _ProjectScreenState : createState()
+_ProjectScreenState --> "1" IncludeAnalysis : _analysis
+_ProjectScreenState --> "0..1" IncludeGraph : _graph
+_ProjectScreenState ..> ProjectErrorBanner : створює
+_ProjectScreenState ..> IncludeGraphView : створює
+
+IncludeAnalysis ..> IncludeGraph : створює
+IncludeGraphView --> "1" IncludeGraph : graph
+IncludeGraphView ..> _IncludeGraphViewState : createState()
+_IncludeGraphViewState ..> IncludeFileCard : створює
+IncludeFileCard --> "1" IncludeFile : file
+IncludeGraph --> "0..*" IncludeFile : files
+@enduml

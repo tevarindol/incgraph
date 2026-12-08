@@ -1,0 +1,17 @@
+digraph Includes {
+    rankdir=BT;
+    node [shape=box, fontname="sans-serif"];
+    edge [fontname="sans-serif"];
+
+    "my_application.h" -> "main.cc";
+    "my_application.h" -> "my_application.cc";
+    "gtk/gtk.h" -> "my_application.h";
+
+    "flutter_linux/flutter_linux.h" -> "my_application.cc";
+    "flutter_linux/flutter_linux.h" -> "generated_plugin_registrant.h";
+    "gdk/gdkx.h" -> "my_application.cc" [style=dashed, label="X11"];
+
+    "generated_plugin_registrant.h" -> "my_application.cc";
+    "generated_plugin_registrant.h" -> "generated_plugin_registrant.cc";
+    "file_selector_linux/file_selector_plugin.h" -> "generated_plugin_registrant.cc";
+}
